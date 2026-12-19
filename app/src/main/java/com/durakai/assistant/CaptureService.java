@@ -103,8 +103,17 @@ public class CaptureService extends Service {
         final int frameHeight = bitmap.getHeight();
         final int roiTop = Math.min(frameHeight - 1, (int)(frameHeight * 0.54f));
         final int roiBottom = Math.max(roiTop + 1, Math.min(frameHeight, (int)(frameHeight * 0.88f)));
-        Bitmap handRegion = Bitmap.createBitmap(bitmap, 0, roiTop,
-                bitmap.getWidth(), roiBottom - roiTop);
+        final Bitmap handRegion;
+        try {
+            handRegion = Bitmap.createBitmap(bitmap, 0, roiTop,
+                    bitmap.getWidth(), roiBottom - roiTop);
+        } catch (Exception error) {
+            if (!bitmap.isRecycled()) bitmap.recycle();
+            ocrBusy.set(false);
+            latestOcr = "Не удалось выделить область карт";
+            if (handler != null) handler.post(this::updateBubble);
+            return;
+        }
         if (!bitmap.isRecycled()) bitmap.recycle();
         try {
         InputImage input = InputImage.fromBitmap(handRegion, 0);
