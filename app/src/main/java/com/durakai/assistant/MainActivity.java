@@ -20,7 +20,9 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_CAPTURE = 42;
@@ -190,8 +192,25 @@ public class MainActivity extends Activity {
             DurakAdvisor.Phase phase = DurakAdvisor.Phase.values()[phaseSpinner.getSelectedItemPosition()];
             List<DurakAdvisor.TablePair> table = new ArrayList<>();
             List<DurakAdvisor.Card> seen = new ArrayList<>();
-            addPair(table, seen, attackOneSpinner, defenseOneSpinner);
-            addPair(table, seen, attackTwoSpinner, defenseTwoSpinner);
+            addPair(table, seen, attackOneSpinner, defenseOneSpinner, trump);
+            addPair(table, seen, attackTwoSpinner, defenseTwoSpinner, trump);
+            if (phase != DurakAdvisor.Phase.ATTACK && table.isEmpty()) {
+                resultText.setText("Для отбоя или подкидывания укажи хотя бы одну карту на столе.");
+                return;
+            }
+            Set<DurakAdvisor.Card> known = new HashSet<>();
+            for (DurakAdvisor.Card card : hand) {
+                if (!known.add(card)) {
+                    resultText.setText("Одна и та же карта указана несколько раз.");
+                    return;
+                }
+            }
+            for (DurakAdvisor.Card card : seen) {
+                if (!known.add(card)) {
+                    resultText.setText("Карта на столе не может одновременно находиться у тебя в руке или повторяться.");
+                    return;
+                }
+            }
 
             DurakAdvisor.Recommendation recommendation =
                     DurakAdvisor.recommend(hand, table, trump, phase);
@@ -214,10 +233,12 @@ public class MainActivity extends Activity {
     }
 
     private void addPair(List<DurakAdvisor.TablePair> table, List<DurakAdvisor.Card> seen,
-                         Spinner attackSpinner, Spinner defenseSpinner) {
+                         Spinner attackSpinner, Spinner defenseSpinner, DurakAdvisor.Suit trump) {
         DurakAdvisor.Card attack = selectedTableCard(attackSpinner);
         DurakAdvisor.Card defense = selectedTableCard(defenseSpinner);
         if (attack != null) {
+            if (defense != null && !defense.beats(attack, trump))
+                throw new IllegalArgumentException("Invalid defense card");
             table.add(new DurakAdvisor.TablePair(attack, defense));
             seen.add(attack);
             if (defense != null) seen.add(defense);
