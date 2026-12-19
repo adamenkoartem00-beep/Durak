@@ -11,5 +11,13 @@ To download it:
 Current prototype capabilities:
 - Android MediaProjection screen capture at a one-second interval.
 - A movable overlay showing capture status.
+- A first-pass Java rules engine for 24- and 36-card throw-in Durak.
+- Legal move selection for attack, defense, and throw-in phases.
+- A probability helper that estimates whether an opponent can beat an attack from the remaining unseen cards.
+- Unit tests for core move rules and probability boundaries; the build workflow runs these tests before packaging.
 
-Card recognition and move recommendations are not implemented yet; the current overlay does not analyze the game state.
+Important limitations:
+- The rules engine is not yet connected to the overlay or a game-state input screen.
+- Automatic recognition of cards, trump, table state, and opponents' hand counts is not implemented.
+- Recommendations are rule-based first-pass heuristics, not a guarantee of winning.
+- The app does not tap or control the game.
