@@ -84,7 +84,7 @@ public class CaptureService extends Service {
         buffer.rewind();
         padded.copyPixelsFromBuffer(buffer);
         Bitmap cropped = Bitmap.createBitmap(padded, 0, 0, image.getWidth(), image.getHeight());
-        padded.recycle();
+        if (cropped != padded) padded.recycle();
         return cropped;
     }
 
