@@ -105,7 +105,7 @@ public class CaptureService extends Service {
                     Set<String> cardTokens = new LinkedHashSet<>();
                     for (Text.TextBlock block : result.getTextBlocks()) {
                         for (Text.Line line : block.getLines()) {
-                            String value = line.getText().replace('\\n', ' ').trim();
+                            String value = line.getText().replace('\n', ' ').trim();
                             if (value.isEmpty()) continue;
                             if (found.length() < 220) {
                                 if (found.length() > 0) found.append(" · ");
@@ -213,7 +213,7 @@ public class CaptureService extends Service {
     private void showBubble() {
         windowManager = (WindowManager)getSystemService(WINDOW_SERVICE);
         bubble = new TextView(this);
-        bubble.setText("DURAK AI\\nЗахват и OCR запускаются…\\nПеретащи окно пальцем");
+        bubble.setText("DURAK AI\nЗахват и OCR запускаются…\nПеретащи окно пальцем");
         bubble.setTextColor(0xffffffff);
         bubble.setBackgroundColor(0xdd20242a);
         bubble.setPadding(18, 14, 18, 14);
