@@ -25,6 +25,8 @@ import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 
 import java.nio.ByteBuffer;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class CaptureService extends Service {
@@ -40,6 +42,7 @@ public class CaptureService extends Service {
     private int frames = 0;
     private boolean sampling = false;
     private String latestOcr = "Ожидаю кадр игры…";
+    private String latestCardTokens = "Карты пока не подтверждены";
 
     private final Runnable sample = new Runnable() {
         @Override public void run() {
@@ -99,9 +102,10 @@ public class CaptureService extends Service {
                 .addOnSuccessListener(result -> {
                     StringBuilder found = new StringBuilder();
                     StringBuilder hand = new StringBuilder();
+                    Set<String> cardTokens = new LinkedHashSet<>();
                     for (Text.TextBlock block : result.getTextBlocks()) {
                         for (Text.Line line : block.getLines()) {
-                            String value = line.getText().replace('\n', ' ').trim();
+                            String value = line.getText().replace('\\n', ' ').trim();
                             if (value.isEmpty()) continue;
                             if (found.length() < 220) {
                                 if (found.length() > 0) found.append(" · ");
@@ -113,14 +117,21 @@ public class CaptureService extends Service {
                                 if (hand.length() > 0) hand.append(" | ");
                                 hand.append(value);
                             }
+                            CardTextParser.Result parsed = CardTextParser.parse(value);
+                            if (parsed.isUsable()) cardTokens.add(parsed.card.toString());
                         }
                     }
+                    latestCardTokens = cardTokens.isEmpty()
+                            ? "OCR не подтвердил обозначения карт"
+                            : "Текстовые совпадения: " + join(cardTokens);
                     latestOcr = hand.length() > 0
                             ? "Нижняя часть экрана: " + hand
                             : (found.length() > 0 ? "Текст на экране: " + found
                             : "Текст не найден — карты могут быть графическими");
                     getSharedPreferences("durakai", MODE_PRIVATE).edit()
-                            .putString("last_ocr", latestOcr).apply();
+                            .putString("last_ocr", latestOcr)
+                            .putString("last_card_tokens", latestCardTokens)
+                            .apply();
                 })
                 .addOnFailureListener(error -> latestOcr = "Ошибка распознавания текста")
                 .addOnCompleteListener(task -> {
@@ -130,18 +141,29 @@ public class CaptureService extends Service {
                 });
     }
 
+    private String join(Set<String> values) {
+        StringBuilder out = new StringBuilder();
+        for (String value : values) {
+            if (out.length() > 0) out.append(", ");
+            out.append(value);
+        }
+        return out.toString();
+    }
+
     private void updateBubble() {
         if (bubble == null) return;
         String advice = getSharedPreferences("durakai", MODE_PRIVATE)
                 .getString("last_advice", "");
         String shortOcr = latestOcr;
-        if (shortOcr.length() > 145) shortOcr = shortOcr.substring(0, 142) + "…";
+        if (shortOcr.length() > 95) shortOcr = shortOcr.substring(0, 92) + "…";
+        String shortCards = latestCardTokens;
+        if (shortCards.length() > 90) shortCards = shortCards.substring(0, 87) + "…";
         if (advice == null || advice.trim().isEmpty()) {
-            bubble.setText("DURAK AI\nКадров: " + frames + "\n" + shortOcr
-                    + "\nСовет пока не рассчитан");
+            bubble.setText("DURAK AI\nКадров: " + frames + "\n" + shortCards
+                    + "\n" + shortOcr + "\nСовет не рассчитан: состояние партии не подтверждено");
         } else {
-            bubble.setText("DURAK AI • Совет\n" + advice + "\n" + shortOcr
-                    + "\nКадров: " + frames);
+            bubble.setText("DURAK AI • Совет\n" + advice + "\n" + shortCards
+                    + "\n" + shortOcr + "\nКадров: " + frames);
         }
     }
 
@@ -191,7 +213,7 @@ public class CaptureService extends Service {
     private void showBubble() {
         windowManager = (WindowManager)getSystemService(WINDOW_SERVICE);
         bubble = new TextView(this);
-        bubble.setText("DURAK AI\nЗахват и OCR запускаются…\nПеретащи окно пальцем");
+        bubble.setText("DURAK AI\\nЗахват и OCR запускаются…\\nПеретащи окно пальцем");
         bubble.setTextColor(0xffffffff);
         bubble.setBackgroundColor(0xdd20242a);
         bubble.setPadding(18, 14, 18, 14);
