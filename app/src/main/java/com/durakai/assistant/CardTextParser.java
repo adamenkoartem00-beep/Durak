@@ -33,7 +33,7 @@ public final class CardTextParser {
         DurakAdvisor.Rank rank = rank(m.group(1));
         DurakAdvisor.Suit suit = suit(m.group(2));
         if (rank == null || suit == null) return new Result(null, 0.0, text);
-        // OCR output alone is not sufficient evidence for automatic play advice.
+        // This is a token-match score, not a calibrated visual/OCR probability.
         return new Result(new DurakAdvisor.Card(rank, suit), 0.90, m.group());
     }
 
