@@ -8,16 +8,19 @@ To download it:
 3. In Artifacts, download `DurakAI-debug-apk`.
 4. Extract the ZIP and install the APK on the Android tablet.
 
-Current prototype capabilities:
-- Android MediaProjection screen capture at a one-second interval.
-- A movable overlay showing capture status.
-- A first-pass Java rules engine for 24- and 36-card throw-in Durak.
-- Legal move selection for attack, defense, and throw-in phases.
-- A probability helper that estimates whether an opponent can beat an attack from the remaining unseen cards.
-- Unit tests for core move rules and probability boundaries; the build workflow runs these tests before packaging.
+## Current prototype capabilities
 
-Important limitations:
-- The rules engine is not yet connected to the overlay or a game-state input screen.
-- Automatic recognition of cards, trump, table state, and opponents' hand counts is not implemented.
-- Recommendations are rule-based first-pass heuristics, not a guarantee of winning.
-- The app does not tap or control the game.
+- Android MediaProjection screen capture at a one-second interval.
+- Movable floating overlay.
+- Manual game-state entry for 24- and 36-card decks: hand, trump, phase, up to two table pairs, and opponent hand size.
+- Rule-based move recommendation for attack, defense, and throw-in.
+- Estimated probability that an opponent can beat a suggested opening card, based on remaining unseen cards.
+- The latest manually calculated recommendation is copied to the floating overlay while capture is running.
+- Unit tests cover core move selection and probability behavior; the workflow runs tests before building the APK.
+
+## Important limitations
+
+- Automatic visual recognition of cards, trump, table state, and opponents' hand counts is not implemented. The user must enter the visible game state manually.
+- The overlay does not tap or control the game.
+- Recommendations are rule-based heuristics, not a guarantee of winning.
+- Accurate automatic recognition needs representative screenshots of the live game interface at the tablet's actual resolution and orientation, followed by calibration and on-device validation.
