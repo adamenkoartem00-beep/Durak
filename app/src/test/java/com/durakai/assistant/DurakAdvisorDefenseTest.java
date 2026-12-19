@@ -34,7 +34,7 @@ public class DurakAdvisorDefenseTest {
         DurakAdvisor.Card sixDiamonds = new DurakAdvisor.Card(
                 DurakAdvisor.Rank.SIX, DurakAdvisor.Suit.DIAMONDS);
         DurakAdvisor.Card sevenClubs = new DurakAdvisor.Card(
-                DurakAdvisor.Rank.SEVEN, DurakAdvisor.Suit.CLUBS);
+                DurakAdvisor.Rank.SEVEN, DurakAdvisor.Suit.SPADES);
 
         DurakAdvisor.Recommendation result = DurakAdvisor.recommend(
                 Arrays.asList(sevenClubs),
