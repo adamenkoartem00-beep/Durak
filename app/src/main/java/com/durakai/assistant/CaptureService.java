@@ -3,6 +3,7 @@ package com.durakai.assistant;
 import android.app.*;
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
@@ -17,6 +18,15 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.TextView;
 
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
+import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 public class CaptureService extends Service {
     private MediaProjection projection;
     private VirtualDisplay display;
@@ -25,8 +35,11 @@ public class CaptureService extends Service {
     private WindowManager.LayoutParams bubbleParams;
     private TextView bubble;
     private Handler handler;
+    private TextRecognizer textRecognizer;
+    private final AtomicBoolean ocrBusy = new AtomicBoolean(false);
     private int frames = 0;
     private boolean sampling = false;
+    private String latestOcr = "Ожидаю кадр игры…";
 
     private final Runnable sample = new Runnable() {
         @Override public void run() {
@@ -37,21 +50,14 @@ public class CaptureService extends Service {
                     image = reader.acquireLatestImage();
                     if (image != null) {
                         frames++;
-                        if (bubble != null) {
-                            String advice = getSharedPreferences("durakai", MODE_PRIVATE)
-                                    .getString("last_advice", "");
-                            if (advice == null || advice.trim().isEmpty()) {
-                                bubble.setText("DURAK AI\nЭкран захвачен\nКадров: " + frames
-                                        + "\nВведи карты в приложении для подсказки");
-                            } else {
-                                bubble.setText("DURAK AI  •  Совет\n" + advice
-                                        + "\nКадров: " + frames);
-                            }
-                        }
+                        Bitmap frame = imageToBitmap(image);
+                        if (frame != null) runOcr(frame);
                     }
                 }
+                updateBubble();
             } catch (Exception e) {
-                if (bubble != null) bubble.setText("DURAK AI\nОшибка чтения экрана");
+                latestOcr = "Не удалось обработать кадр";
+                updateBubble();
             } finally {
                 if (image != null) image.close();
             }
@@ -62,7 +68,81 @@ public class CaptureService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         handler = new Handler(Looper.getMainLooper());
+        textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         startForeground(7, notification());
+    }
+
+    private Bitmap imageToBitmap(Image image) {
+        Image.Plane[] planes = image.getPlanes();
+        if (planes == null || planes.length == 0) return null;
+        Image.Plane plane = planes[0];
+        ByteBuffer buffer = plane.getBuffer();
+        int pixelStride = plane.getPixelStride();
+        int rowStride = plane.getRowStride();
+        int paddedWidth = rowStride / pixelStride;
+        Bitmap padded = Bitmap.createBitmap(paddedWidth, image.getHeight(), Bitmap.Config.ARGB_8888);
+        buffer.rewind();
+        padded.copyPixelsFromBuffer(buffer);
+        Bitmap cropped = Bitmap.createBitmap(padded, 0, 0, image.getWidth(), image.getHeight());
+        padded.recycle();
+        return cropped;
+    }
+
+    private void runOcr(Bitmap bitmap) {
+        if (textRecognizer == null || !ocrBusy.compareAndSet(false, true)) {
+            bitmap.recycle();
+            return;
+        }
+        final int frameHeight = bitmap.getHeight();
+        InputImage input = InputImage.fromBitmap(bitmap, 0);
+        textRecognizer.process(input)
+                .addOnSuccessListener(result -> {
+                    StringBuilder found = new StringBuilder();
+                    StringBuilder hand = new StringBuilder();
+                    for (Text.TextBlock block : result.getTextBlocks()) {
+                        for (Text.Line line : block.getLines()) {
+                            String value = line.getText().replace('\n', ' ').trim();
+                            if (value.isEmpty()) continue;
+                            if (found.length() < 220) {
+                                if (found.length() > 0) found.append(" · ");
+                                found.append(value);
+                            }
+                            android.graphics.Rect box = line.getBoundingBox();
+                            if (box != null && box.centerY() >= frameHeight * 0.55f
+                                    && hand.length() < 120) {
+                                if (hand.length() > 0) hand.append(" | ");
+                                hand.append(value);
+                            }
+                        }
+                    }
+                    latestOcr = hand.length() > 0
+                            ? "Нижняя часть экрана: " + hand
+                            : (found.length() > 0 ? "Текст на экране: " + found
+                            : "Текст не найден — карты могут быть графическими");
+                    getSharedPreferences("durakai", MODE_PRIVATE).edit()
+                            .putString("last_ocr", latestOcr).apply();
+                })
+                .addOnFailureListener(error -> latestOcr = "Ошибка распознавания текста")
+                .addOnCompleteListener(task -> {
+                    bitmap.recycle();
+                    ocrBusy.set(false);
+                    if (handler != null) handler.post(this::updateBubble);
+                });
+    }
+
+    private void updateBubble() {
+        if (bubble == null) return;
+        String advice = getSharedPreferences("durakai", MODE_PRIVATE)
+                .getString("last_advice", "");
+        String shortOcr = latestOcr;
+        if (shortOcr.length() > 145) shortOcr = shortOcr.substring(0, 142) + "…";
+        if (advice == null || advice.trim().isEmpty()) {
+            bubble.setText("DURAK AI\nКадров: " + frames + "\n" + shortOcr
+                    + "\nСовет пока не рассчитан");
+        } else {
+            bubble.setText("DURAK AI • Совет\n" + advice + "\n" + shortOcr
+                    + "\nКадров: " + frames);
+        }
     }
 
     private Notification notification() {
@@ -73,7 +153,7 @@ public class CaptureService extends Service {
         }
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, channel) : new Notification.Builder(this);
         return b.setContentTitle("Durak AI работает")
-                .setContentText("Захват экрана раз в секунду")
+                .setContentText("Захват экрана и локальное распознавание текста")
                 .setSmallIcon(android.R.drawable.ic_menu_view).build();
     }
 
@@ -82,11 +162,8 @@ public class CaptureService extends Service {
         if (projection != null) return START_NOT_STICKY;
         int resultCode = intent.getIntExtra("resultCode", Activity.RESULT_CANCELED);
         Intent data;
-        if (Build.VERSION.SDK_INT >= 33) {
-            data = intent.getParcelableExtra("data", Intent.class);
-        } else {
-            data = intent.getParcelableExtra("data");
-        }
+        if (Build.VERSION.SDK_INT >= 33) data = intent.getParcelableExtra("data", Intent.class);
+        else data = intent.getParcelableExtra("data");
         if (resultCode != Activity.RESULT_OK || data == null) {
             stopSelf();
             return START_NOT_STICKY;
@@ -97,7 +174,6 @@ public class CaptureService extends Service {
             projection.registerCallback(new MediaProjection.Callback() {
                 @Override public void onStop() { stopSelf(); }
             }, handler);
-
             android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
             int width = metrics.widthPixels, height = metrics.heightPixels, density = metrics.densityDpi;
             reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
@@ -115,7 +191,7 @@ public class CaptureService extends Service {
     private void showBubble() {
         windowManager = (WindowManager)getSystemService(WINDOW_SERVICE);
         bubble = new TextView(this);
-        bubble.setText("DURAK AI\nЗахват запущен\nПеретащи окно пальцем");
+        bubble.setText("DURAK AI\nЗахват и OCR запускаются…\nПеретащи окно пальцем");
         bubble.setTextColor(0xffffffff);
         bubble.setBackgroundColor(0xdd20242a);
         bubble.setPadding(18, 14, 18, 14);
@@ -131,27 +207,22 @@ public class CaptureService extends Service {
         bubbleParams.gravity = Gravity.TOP | Gravity.END;
         bubbleParams.x = 24;
         bubbleParams.y = 120;
-
         bubble.setOnTouchListener(new View.OnTouchListener() {
             private int startX, startY;
             private float downX, downY;
             @Override public boolean onTouch(View view, MotionEvent event) {
                 switch (event.getAction()) {
                     case MotionEvent.ACTION_DOWN:
-                        startX = bubbleParams.x;
-                        startY = bubbleParams.y;
-                        downX = event.getRawX();
-                        downY = event.getRawY();
+                        startX = bubbleParams.x; startY = bubbleParams.y;
+                        downX = event.getRawX(); downY = event.getRawY();
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         bubbleParams.x = startX - (int)(event.getRawX() - downX);
                         bubbleParams.y = startY + (int)(event.getRawY() - downY);
-                        if (windowManager != null && bubble.getParent() != null) {
+                        if (windowManager != null && bubble.getParent() != null)
                             windowManager.updateViewLayout(bubble, bubbleParams);
-                        }
                         return true;
-                    default:
-                        return event.getAction() == MotionEvent.ACTION_UP;
+                    default: return event.getAction() == MotionEvent.ACTION_UP;
                 }
             }
         });
@@ -164,6 +235,7 @@ public class CaptureService extends Service {
         if (display != null) { display.release(); display = null; }
         if (reader != null) { reader.close(); reader = null; }
         if (projection != null) { projection.stop(); projection = null; }
+        if (textRecognizer != null) { textRecognizer.close(); textRecognizer = null; }
         if (bubble != null && windowManager != null) {
             try { windowManager.removeView(bubble); } catch (Exception ignored) {}
             bubble = null;
