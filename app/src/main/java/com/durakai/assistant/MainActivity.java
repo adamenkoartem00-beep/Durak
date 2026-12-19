@@ -227,6 +227,8 @@ public class MainActivity extends Activity {
                 }
             }
             resultText.setText(output.toString());
+            getSharedPreferences("durakai", MODE_PRIVATE).edit()
+                    .putString("last_advice", output.toString()).apply();
         } catch (Exception e) {
             resultText.setText("Не удалось рассчитать ход. Проверь выбранные карты и попробуй ещё раз.");
         }
