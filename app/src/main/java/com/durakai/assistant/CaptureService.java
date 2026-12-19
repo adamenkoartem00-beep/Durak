@@ -41,11 +41,11 @@ public class CaptureService extends Service {
                             String advice = getSharedPreferences("durakai", MODE_PRIVATE)
                                     .getString("last_advice", "");
                             if (advice == null || advice.trim().isEmpty()) {
-                                bubble.setText("DURAK AI\\nЭкран захвачен\\nКадров: " + frames
-                                        + "\\nВведи карты в приложении для подсказки");
+                                bubble.setText("DURAK AI\nЭкран захвачен\nКадров: " + frames
+                                        + "\nВведи карты в приложении для подсказки");
                             } else {
-                                bubble.setText("DURAK AI  •  Совет\\n" + advice
-                                        + "\\nКадров: " + frames);
+                                bubble.setText("DURAK AI  •  Совет\n" + advice
+                                        + "\nКадров: " + frames);
                             }
                         }
                     }
