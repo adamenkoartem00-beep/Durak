@@ -177,8 +177,14 @@ public final class DurakAdvisor {
     private static Card lowestCost(List<Card> hand, Suit trump, boolean allowTrump) {
         Card best = null;
         for (Card c : hand) {
-            if (!allowTrump && c.suit == trump && hand.size() > 1) continue;
+            if (!allowTrump && c.suit == trump) continue;
             if (best == null || compareAttackCost(c, best, trump) < 0) best = c;
+        }
+        // If every card is trump, the player must still be able to open with one.
+        if (best == null && !allowTrump) {
+            for (Card c : hand) {
+                if (best == null || c.rank.value < best.rank.value) best = c;
+            }
         }
         return best;
     }
