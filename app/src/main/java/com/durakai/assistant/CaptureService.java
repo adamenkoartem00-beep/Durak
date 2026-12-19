@@ -1,6 +1,7 @@
 package com.durakai.assistant;
 
 import android.app.*;
+import android.app.Activity;
 import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
