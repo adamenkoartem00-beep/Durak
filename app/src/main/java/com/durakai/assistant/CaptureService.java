@@ -98,9 +98,16 @@ public class CaptureService extends Service {
             bitmap.recycle();
             return;
         }
+        // Focus OCR on the player's card fan. The game controls, counters and
+        // overlay diagnostics at the very bottom generate unrelated OCR tokens.
         final int frameHeight = bitmap.getHeight();
+        final int roiTop = Math.min(frameHeight - 1, (int)(frameHeight * 0.54f));
+        final int roiBottom = Math.max(roiTop + 1, Math.min(frameHeight, (int)(frameHeight * 0.88f)));
+        Bitmap handRegion = Bitmap.createBitmap(bitmap, 0, roiTop,
+                bitmap.getWidth(), roiBottom - roiTop);
+        if (!bitmap.isRecycled()) bitmap.recycle();
         try {
-        InputImage input = InputImage.fromBitmap(bitmap, 0);
+        InputImage input = InputImage.fromBitmap(handRegion, 0);
         textRecognizer.process(input)
                 .addOnSuccessListener(result -> {
                     StringBuilder found = new StringBuilder();
@@ -115,8 +122,7 @@ public class CaptureService extends Service {
                                 found.append(value);
                             }
                             android.graphics.Rect box = line.getBoundingBox();
-                            if (box != null && box.centerY() >= frameHeight * 0.55f
-                                    && hand.length() < 120) {
+                            if (box != null && hand.length() < 120) {
                                 if (hand.length() > 0) hand.append(" | ");
                                 hand.append(value);
                             }
@@ -128,7 +134,7 @@ public class CaptureService extends Service {
                             ? "OCR не подтвердил обозначения карт"
                             : "Текстовые совпадения: " + join(cardTokens);
                     latestOcr = hand.length() > 0
-                            ? "Нижняя часть экрана: " + hand
+                            ? "Рука (OCR, без подтверждения масти): " + hand
                             : (found.length() > 0 ? "Текст на экране: " + found
                             : "Текст не найден — карты могут быть графическими");
                     getSharedPreferences("durakai", MODE_PRIVATE).edit()
@@ -138,12 +144,12 @@ public class CaptureService extends Service {
                 })
                 .addOnFailureListener(error -> latestOcr = "Ошибка распознавания текста")
                 .addOnCompleteListener(task -> {
-                    if (!bitmap.isRecycled()) bitmap.recycle();
+                    if (!handRegion.isRecycled()) handRegion.recycle();
                     ocrBusy.set(false);
                     if (handler != null) handler.post(this::updateBubble);
                 });
         } catch (Exception error) {
-            if (!bitmap.isRecycled()) bitmap.recycle();
+            if (!handRegion.isRecycled()) handRegion.recycle();
             ocrBusy.set(false);
             latestOcr = "Не удалось запустить распознавание";
             if (handler != null) handler.post(this::updateBubble);
