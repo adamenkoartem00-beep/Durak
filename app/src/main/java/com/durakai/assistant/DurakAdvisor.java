@@ -116,18 +116,31 @@ public final class DurakAdvisor {
                     new Recommendation(best, "Подкинуть:", "Карта совпадает по достоинству с картой на столе.", -1);
         }
 
-        TablePair uncovered = null;
+        List<TablePair> uncoveredPairs = new ArrayList<>();
         for (TablePair pair : table) {
-            if (pair.defense == null) { uncovered = pair; break; }
+            if (pair.defense == null) uncoveredPairs.add(pair);
         }
-        if (uncovered == null) return noMove("Все карты на столе уже отбиты.");
+        if (uncoveredPairs.isEmpty()) return noMove("Все карты на столе уже отбиты.");
+
+        // In Durak the defender may cover any uncovered attack, not only
+        // the first one. Compare every legal hand-card/table-pair combination.
         Card best = null;
-        for (Card c : hand) {
-            if (c.beats(uncovered.attack, trump) &&
-                    (best == null || compareDefenseCost(c, best, uncovered.attack, trump) < 0)) best = c;
+        Card bestTarget = null;
+        for (Card candidate : hand) {
+            for (TablePair pair : uncoveredPairs) {
+                if (!candidate.beats(pair.attack, trump)) continue;
+                if (best == null ||
+                        compareDefenseCost(candidate, best, pair.attack, trump) < 0 ||
+                        (candidate.equals(best) &&
+                         compareDefenseCost(candidate, best, pair.attack, trump) == 0 &&
+                         compareAttackCost(pair.attack, bestTarget, trump) < 0)) {
+                    best = candidate;
+                    bestTarget = pair.attack;
+                }
+            }
         }
-        if (best == null) return new Recommendation(null, "Брать", "Нет карты, которой можно отбиться.", -1);
-        return new Recommendation(best, "Отбиться:", "Выбрана карта с наименьшей стоимостью; козырь сохраняется, если можно отбиться мастью.", -1);
+        if (best == null) return new Recommendation(null, "Брать", "Нет карты, которой можно отбиться от любой открытой атаки.", -1);
+        return new Recommendation(best, "Отбиться:", "Этой картой можно покрыть " + bestTarget + ". Выбрана минимальная по стоимости защита; козырь сохраняется, если хватает масти.", -1);
     }
 
     /**
