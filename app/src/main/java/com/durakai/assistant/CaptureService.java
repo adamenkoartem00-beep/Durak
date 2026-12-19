@@ -38,8 +38,15 @@ public class CaptureService extends Service {
                     if (image != null) {
                         frames++;
                         if (bubble != null) {
-                            bubble.setText("DURAK AI\nЭкран захвачен\nКадров: " + frames
-                                    + "\nРаспознавание: следующий этап");
+                            String advice = getSharedPreferences("durakai", MODE_PRIVATE)
+                                    .getString("last_advice", "");
+                            if (advice == null || advice.trim().isEmpty()) {
+                                bubble.setText("DURAK AI\\nЭкран захвачен\\nКадров: " + frames
+                                        + "\\nВведи карты в приложении для подсказки");
+                            } else {
+                                bubble.setText("DURAK AI  •  Совет\\n" + advice
+                                        + "\\nКадров: " + frames);
+                            }
                         }
                     }
                 }
