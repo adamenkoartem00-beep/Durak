@@ -84,11 +84,13 @@ public class CaptureService extends Service {
         int rowStride = plane.getRowStride();
         int paddedWidth = rowStride / pixelStride;
         Bitmap padded = Bitmap.createBitmap(paddedWidth, image.getHeight(), Bitmap.Config.ARGB_8888);
-        buffer.rewind();
-        padded.copyPixelsFromBuffer(buffer);
-        Bitmap cropped = Bitmap.createBitmap(padded, 0, 0, image.getWidth(), image.getHeight());
-        if (cropped != padded) padded.recycle();
-        return cropped;
+        try {
+            buffer.rewind();
+            padded.copyPixelsFromBuffer(buffer);
+            return Bitmap.createBitmap(padded, 0, 0, image.getWidth(), image.getHeight());
+        } finally {
+            if (!padded.isRecycled()) padded.recycle();
+        }
     }
 
     private void runOcr(Bitmap bitmap) {
@@ -97,6 +99,7 @@ public class CaptureService extends Service {
             return;
         }
         final int frameHeight = bitmap.getHeight();
+        try {
         InputImage input = InputImage.fromBitmap(bitmap, 0);
         textRecognizer.process(input)
                 .addOnSuccessListener(result -> {
@@ -135,10 +138,16 @@ public class CaptureService extends Service {
                 })
                 .addOnFailureListener(error -> latestOcr = "Ошибка распознавания текста")
                 .addOnCompleteListener(task -> {
-                    bitmap.recycle();
+                    if (!bitmap.isRecycled()) bitmap.recycle();
                     ocrBusy.set(false);
                     if (handler != null) handler.post(this::updateBubble);
                 });
+        } catch (Exception error) {
+            if (!bitmap.isRecycled()) bitmap.recycle();
+            ocrBusy.set(false);
+            latestOcr = "Не удалось запустить распознавание";
+            if (handler != null) handler.post(this::updateBubble);
+        }
     }
 
     private String join(Set<String> values) {
