@@ -69,10 +69,14 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addLabel(root, "Карты на столе — первая пара");
+        addLabel(root, "Атакующая карта");
         attackOneSpinner = addCardSpinner(root);
+        addLabel(root, "Карта отбоя (оставь «нет карты», если ещё не отбились)");
         defenseOneSpinner = addCardSpinner(root);
         addLabel(root, "Дополнительная пара на столе (если есть)");
+        addLabel(root, "Вторая атакующая карта");
         attackTwoSpinner = addCardSpinner(root);
+        addLabel(root, "Вторая карта отбоя");
         defenseTwoSpinner = addCardSpinner(root);
 
         addLabel(root, "Сколько карт у главного соперника?");
