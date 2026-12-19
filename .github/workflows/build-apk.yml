@@ -3,7 +3,7 @@ name: Build Durak AI APK
 on:
   workflow_dispatch:
   push:
-    branches: [ "work/durakai-build" ]
+    branches: [ "work/durakai-build", "feature/card-recognition-pipeline" ]
 
 permissions:
   contents: read
