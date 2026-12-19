@@ -7,7 +7,9 @@ import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -97,7 +99,12 @@ public class MainActivity extends Activity {
 
         setContentView(scroll);
         rebuildHandCards();
-        deckSpinner.setOnItemSelectedListener(new SimpleItemSelectedListener(() -> rebuildHandCards()));
+        deckSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                rebuildHandCards();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
         advise.setOnClickListener(v -> calculateAdvice());
         start.setOnClickListener(v -> {
             if (!Settings.canDrawOverlays(this)) {
