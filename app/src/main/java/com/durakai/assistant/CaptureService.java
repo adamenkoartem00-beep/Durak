@@ -93,74 +93,103 @@ public class CaptureService extends Service {
         }
     }
 
+    /**
+     * OCR is sampled in overlapping vertical windows instead of one large
+     * hand bitmap. In a fanned hand each card's rank/suit lives near its own
+     * upper corner, so narrow windows reduce interference from neighbouring
+     * cards. This remains OCR evidence only: a rank without an explicit suit
+     * is never promoted to a confirmed card.
+     */
     private void runOcr(Bitmap bitmap) {
         if (textRecognizer == null || !ocrBusy.compareAndSet(false, true)) {
             bitmap.recycle();
             return;
         }
-        // Focus OCR on the player's card fan. The game controls, counters and
-        // overlay diagnostics at the very bottom generate unrelated OCR tokens.
-        final int frameHeight = bitmap.getHeight();
-        final int roiTop = Math.min(frameHeight - 1, (int)(frameHeight * 0.54f));
-        final int roiBottom = Math.max(roiTop + 1, Math.min(frameHeight, (int)(frameHeight * 0.88f)));
-        final Bitmap handRegion;
+
+        final int h = bitmap.getHeight();
+        final int top = Math.min(h - 1, (int) (h * 0.54f));
+        final int bottom = Math.max(top + 1, Math.min(h, (int) (h * 0.88f)));
+        final Bitmap hand;
         try {
-            handRegion = Bitmap.createBitmap(bitmap, 0, roiTop,
-                    bitmap.getWidth(), roiBottom - roiTop);
+            hand = Bitmap.createBitmap(bitmap, 0, top, bitmap.getWidth(), bottom - top);
         } catch (Exception error) {
-            if (!bitmap.isRecycled()) bitmap.recycle();
+            bitmap.recycle();
             ocrBusy.set(false);
             latestOcr = "Не удалось выделить область карт";
             if (handler != null) handler.post(this::updateBubble);
             return;
         }
-        if (!bitmap.isRecycled()) bitmap.recycle();
+        bitmap.recycle();
+
+        java.util.List<Bitmap> crops = new java.util.ArrayList<>();
+        java.util.List<com.google.android.gms.tasks.Task<Text>> tasks = new java.util.ArrayList<>();
         try {
-        InputImage input = InputImage.fromBitmap(handRegion, 0);
-        textRecognizer.process(input)
-                .addOnSuccessListener(result -> {
-                    StringBuilder found = new StringBuilder();
-                    StringBuilder hand = new StringBuilder();
-                    Set<String> cardTokens = new LinkedHashSet<>();
-                    for (Text.TextBlock block : result.getTextBlocks()) {
-                        for (Text.Line line : block.getLines()) {
-                            String value = line.getText().replace('\n', ' ').trim();
-                            if (value.isEmpty()) continue;
-                            if (found.length() < 220) {
-                                if (found.length() > 0) found.append(" · ");
-                                found.append(value);
+            crops.add(hand);
+            int width = hand.getWidth();
+            int window = Math.max(1, (int) (width * 0.18f));
+            int step = Math.max(1, (int) (width * 0.09f));
+            for (int x = 0; x + window < width; x += step) {
+                crops.add(Bitmap.createBitmap(hand, x, 0, window, hand.getHeight()));
+            }
+            if (crops.get(crops.size() - 1) != hand) {
+                Bitmap last = crops.get(crops.size() - 1);
+                if (last.getWidth() < window) last.recycle();
+                crops.remove(crops.size() - 1);
+                int x = Math.max(0, width - window);
+                crops.add(Bitmap.createBitmap(hand, x, 0, window, hand.getHeight()));
+            }
+            for (Bitmap crop : crops) {
+                tasks.add(textRecognizer.process(InputImage.fromBitmap(crop, 0)));
+            }
+            com.google.android.gms.tasks.Tasks.whenAllSuccess(tasks)
+                    .addOnSuccessListener(results -> {
+                        StringBuilder found = new StringBuilder();
+                        Set<String> cardTokens = new LinkedHashSet<>();
+                        Set<String> textSeen = new LinkedHashSet<>();
+                        for (Object item : results) {
+                            if (!(item instanceof Text)) continue;
+                            Text result = (Text) item;
+                            for (Text.TextBlock block : result.getTextBlocks()) {
+                                for (Text.Line line : block.getLines()) {
+                                    String value = line.getText().replace('\\n', ' ').trim();
+                                    if (value.isEmpty()) continue;
+                                    if (textSeen.add(value) && found.length() < 220) {
+                                        if (found.length() > 0) found.append(" · ");
+                                        found.append(value);
+                                    }
+                                    CardTextParser.Result parsed = CardTextParser.parse(value);
+                                    if (parsed.isUsable()) cardTokens.add(parsed.card.toString());
+                                }
                             }
-                            android.graphics.Rect box = line.getBoundingBox();
-                            if (box != null && hand.length() < 120) {
-                                if (hand.length() > 0) hand.append(" | ");
-                                hand.append(value);
-                            }
-                            CardTextParser.Result parsed = CardTextParser.parse(value);
-                            if (parsed.isUsable()) cardTokens.add(parsed.card.toString());
                         }
-                    }
-                    latestCardTokens = cardTokens.isEmpty()
-                            ? "OCR не подтвердил обозначения карт"
-                            : "Текстовые совпадения: " + join(cardTokens);
-                    latestOcr = hand.length() > 0
-                            ? "Рука (OCR, без подтверждения масти): " + hand
-                            : (found.length() > 0 ? "Текст на экране: " + found
-                            : "Текст не найден — карты могут быть графическими");
-                    getSharedPreferences("durakai", MODE_PRIVATE).edit()
-                            .putString("last_ocr", latestOcr)
-                            .putString("last_card_tokens", latestCardTokens)
-                            .apply();
-                })
-                .addOnFailureListener(error -> latestOcr = "Ошибка распознавания текста")
-                .addOnCompleteListener(task -> {
-                    if (!handRegion.isRecycled()) handRegion.recycle();
-                    ocrBusy.set(false);
-                    if (handler != null) handler.post(this::updateBubble);
-                });
+                        latestCardTokens = cardTokens.isEmpty()
+                                ? "Карты не подтверждены: нужны ранг и масть"
+                                : "OCR-кандидаты (проверь): " + join(cardTokens);
+                        latestOcr = found.length() > 0
+                                ? "Поиск по перекрывающимся зонам руки: " + found
+                                : "Обозначения не прочитаны; графические символы требуют проверки";
+                        getSharedPreferences("durakai", MODE_PRIVATE).edit()
+                                .putString("last_ocr", latestOcr)
+                                .putString("last_card_tokens", latestCardTokens)
+                                .apply();
+                    })
+                    .addOnFailureListener(error -> {
+                        latestOcr = "Ошибка распознавания областей карт";
+                        latestCardTokens = "Карты не подтверждены";
+                    })
+                    .addOnCompleteListener(task -> {
+                        for (Bitmap crop : crops) {
+                            if (crop != hand && !crop.isRecycled()) crop.recycle();
+                        }
+                        if (!hand.isRecycled()) hand.recycle();
+                        ocrBusy.set(false);
+                        if (handler != null) handler.post(this::updateBubble);
+                    });
         } catch (Exception error) {
-            if (!handRegion.isRecycled()) handRegion.recycle();
+            for (Bitmap crop : crops) if (!crop.isRecycled()) crop.recycle();
             ocrBusy.set(false);
-            latestOcr = "Не удалось запустить распознавание";
+            latestOcr = "Не удалось запустить анализ областей";
+            latestCardTokens = "Карты не подтверждены";
             if (handler != null) handler.post(this::updateBubble);
         }
     }
